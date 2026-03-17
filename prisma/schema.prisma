@@ -1,0 +1,398 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id         String   @id @default(cuid())
+  email      String   @unique
+  name       String?
+  phone      String?
+  role       UserRole @default(CUSTOMER)
+  address    String?
+  latitude   Float?
+  longitude  Float?
+  isVerified Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Customer specific
+  customerOrders  Order[]
+  wholesaleOrders WholesaleOrder[]
+
+  // Vendor specific
+  vendorProfile Vendor?
+}
+
+model Vendor {
+  id            String         @id @default(cuid())
+  userId        String         @unique
+  businessName  String         @unique
+  category      VendorCategory
+  description   String?
+  image         String?
+  isApproved    Boolean        @default(false)
+  isOnline      Boolean        @default(true)
+  latitude      Float?
+  longitude     Float?
+  address       String?
+  serviceRadius Float          @default(2.0) // in km
+  upiId         String?
+  qrCode        String?
+  subscription  Subscription?
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products          Product[]
+  orders            Order[]            @relation("VendorOrders")
+  announcements     Announcement[]
+  sales             VendorSale[]
+  microLoans        MicroLoan[]
+  insurancePolicies InsurancePolicy[]
+  insuranceClaims   InsuranceClaim[]
+  wholesaleProducts WholesaleProduct[]
+  wholesaleOrders   WholesaleOrder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Product {
+  id          String  @id @default(cuid())
+  vendorId    String
+  name        String
+  description String?
+  price       Float
+  unit        String // e.g., "kg", "piece", "dozen"
+  category    String
+  image       String?
+  isAvailable Boolean @default(true)
+  stock       Int?
+
+  vendor     Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  customerId      String
+  vendorId        String
+  orderNumber     String        @unique
+  status          OrderStatus   @default(PENDING)
+  totalAmount     Float
+  deliveryType    DeliveryType  @default(PICKUP)
+  deliveryAddress String?
+  deliveryFee     Float         @default(0)
+  specialNotes    String?
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentMethod   String?
+
+  customer User        @relation(fields: [customerId], references: [id])
+  vendor   Vendor      @relation("VendorOrders", fields: [vendorId], references: [id])
+  items    OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  price     Float
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+model Announcement {
+  id       String  @id @default(cuid())
+  vendorId String
+  title    String
+  content  String
+  isActive Boolean @default(true)
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model VendorSale {
+  id             String   @id @default(cuid())
+  vendorId       String
+  date           DateTime @default(now())
+  totalOrders    Int      @default(0)
+  totalRevenue   Float    @default(0)
+  totalCustomers Int      @default(0)
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, date])
+}
+
+model MicroLoan {
+  id              String     @id @default(cuid())
+  vendorId        String
+  amount          Float
+  interestRate    Float      @default(12.0) // 12% per annum
+  tenureMonths    Int
+  emiAmount       Float // Equated Monthly Installment
+  status          LoanStatus @default(PENDING)
+  purpose         String
+  applicationDate DateTime   @default(now())
+  approvedDate    DateTime?
+  disbursedDate   DateTime?
+  nextDueDate     DateTime?
+  remainingAmount Float      @default(0)
+  paidAmount      Float      @default(0)
+
+  vendor     Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  repayments LoanRepayment[]
+
+  @@index([vendorId, status])
+}
+
+model LoanRepayment {
+  id          String   @id @default(cuid())
+  loanId      String
+  amount      Float
+  paymentDate DateTime @default(now())
+  method      String // UPI, Cash, etc.
+
+  loan MicroLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+}
+
+model InsurancePolicy {
+  id              String          @id @default(cuid())
+  vendorId        String
+  policyType      InsuranceType
+  provider        String
+  premiumAmount   Float
+  coverageAmount  Float
+  startDate       DateTime        @default(now())
+  endDate         DateTime
+  status          InsuranceStatus @default(ACTIVE)
+  nextPremiumDate DateTime?
+
+  vendor Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  claims InsuranceClaim[]
+}
+
+model InsuranceClaim {
+  id           String      @id @default(cuid())
+  policyId     String
+  vendorId     String
+  claimType    String
+  amount       Float
+  description  String
+  status       ClaimStatus @default(PENDING)
+  filedDate    DateTime    @default(now())
+  resolvedDate DateTime?
+
+  policy InsurancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  vendor Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+enum LoanStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISBURSED
+  ACTIVE
+  COMPLETED
+  DEFAULTED
+}
+
+enum InsuranceType {
+  CART
+  INVENTORY
+  HEALTH
+  LIABILITY
+  COMPREHENSIVE
+}
+
+enum InsuranceStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  SUSPENDED
+}
+
+model WholesaleOrder {
+  id              String      @id @default(cuid())
+  vendorId        String
+  buyerId         String
+  buyerType       BuyerType
+  orderNumber     String      @unique
+  items           Json // Array of wholesale items
+  totalAmount     Float
+  status          OrderStatus @default(PENDING)
+  deliveryType    String // PICKUP, DELIVERY
+  deliveryAddress String?
+  deliveryFee     Float       @default(0)
+  specialNotes    String?
+  paymentStatus   String
+  paymentMethod   String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  vendor         Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  buyer          User            @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  invoices       Invoice[]
+  wholesaleItems WholesaleItem[]
+
+  @@index([vendorId, status])
+  @@index([buyerId, status])
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  orderId       String
+  invoiceNumber String        @unique
+  amount        Float
+  dueDate       DateTime
+  status        InvoiceStatus @default(PENDING)
+  paidAmount    Float         @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  order WholesaleOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model WholesaleProduct {
+  id            String   @id @default(cuid())
+  vendorId      String
+  name          String
+  description   String?
+  category      String
+  price         Float // Wholesale price
+  minQuantity   Int // Minimum order quantity
+  unit          String // kg, dozen, etc.
+  available     Boolean  @default(true)
+  wholesaleOnly Boolean  @default(true)
+  image         String? // Product image
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  vendor         Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  wholesaleItems WholesaleItem[]
+}
+
+model WholesaleItem {
+  id         String @id @default(cuid())
+  orderId    String
+  productId  String
+  quantity   Int
+  unitPrice  Float
+  totalPrice Float
+
+  order   WholesaleOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product WholesaleProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+enum BuyerType {
+  RESTAURANT
+  HOTEL
+  CAFE
+  CATERING
+  GROCERY_STORE
+  SUPERMARKET
+  INSTITUTION
+  OTHER
+}
+
+enum InvoiceStatus {
+  PENDING
+  SENT
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum ClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSING
+  COMPLETED
+}
+
+model Subscription {
+  id        String             @id @default(cuid())
+  vendorId  String             @unique
+  plan      SubscriptionPlan
+  status    SubscriptionStatus @default(ACTIVE)
+  startDate DateTime           @default(now())
+  endDate   DateTime?
+  amount    Float
+  paymentId String?
+
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum UserRole {
+  CUSTOMER
+  VENDOR
+  ADMIN
+}
+
+enum VendorCategory {
+  VEGETABLES
+  FRUITS
+  STREET_FOOD
+  TEA
+  SNACKS
+  FLOWERS
+  OTHER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryType {
+  PICKUP
+  DELIVERY
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum SubscriptionPlan {
+  FREE
+  BASIC
+  PREMIUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
