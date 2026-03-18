@@ -27,8 +27,10 @@ model User {
   updatedAt  DateTime @updatedAt
 
   // Customer specific
-  customerOrders  Order[]
-  wholesaleOrders WholesaleOrder[]
+  customerOrders    Order[]
+  wholesaleOrders   WholesaleOrder[]
+  customerAnalytics CustomerAnalytics[]
+  analytics         Analytics[]
 
   // Vendor specific
   vendorProfile Vendor?
@@ -51,16 +53,19 @@ model Vendor {
   qrCode        String?
   subscription  Subscription?
 
-  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  products          Product[]
-  orders            Order[]            @relation("VendorOrders")
-  announcements     Announcement[]
-  sales             VendorSale[]
-  microLoans        MicroLoan[]
-  insurancePolicies InsurancePolicy[]
-  insuranceClaims   InsuranceClaim[]
-  wholesaleProducts WholesaleProduct[]
-  wholesaleOrders   WholesaleOrder[]
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products           Product[]
+  orders             Order[]             @relation("VendorOrders")
+  announcements      Announcement[]
+  sales              VendorSale[]
+  microLoans         MicroLoan[]
+  insurancePolicies  InsurancePolicy[]
+  // insuranceClaims   InsuranceClaim[]
+  wholesaleProducts  WholesaleProduct[]
+  wholesaleOrders    WholesaleOrder[]
+  analytics          Analytics[]
+  demandForecasts    DemandForecast[]
+  priceOptimizations PriceOptimization[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -78,8 +83,10 @@ model Product {
   isAvailable Boolean @default(true)
   stock       Int?
 
-  vendor     Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  orderItems OrderItem[]
+  vendor             Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  orderItems         OrderItem[]
+  demandForecasts    DemandForecast[]
+  priceOptimizations PriceOptimization[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -188,24 +195,24 @@ model InsurancePolicy {
   status          InsuranceStatus @default(ACTIVE)
   nextPremiumDate DateTime?
 
-  vendor Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  claims InsuranceClaim[]
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  // claims InsuranceClaim[]
 }
 
-model InsuranceClaim {
-  id           String      @id @default(cuid())
-  policyId     String
-  vendorId     String
-  claimType    String
-  amount       Float
-  description  String
-  status       ClaimStatus @default(PENDING)
-  filedDate    DateTime    @default(now())
-  resolvedDate DateTime?
-
-  policy InsurancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
-  vendor Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-}
+// model InsuranceClaim {
+//   id           String      @id @default(cuid())
+//   policyId     String
+//   vendorId     String
+//   claimType    String
+//   amount       Float
+//   description  String
+//   status       String @default('PENDING')
+//   filedDate    DateTime    @default(now())
+//   resolvedDate DateTime?
+//
+//   policy InsurancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+//   vendor Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+// }
 
 enum LoanStatus {
   PENDING
@@ -324,12 +331,137 @@ enum InvoiceStatus {
   CANCELLED
 }
 
-enum ClaimStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  PROCESSING
-  COMPLETED
+model Analytics {
+  id          String        @id @default(cuid())
+  type        AnalyticsType
+  title       String
+  description String?
+  data        Json // Flexible data storage
+  metadata    Json? // Additional metadata
+  vendorId    String?
+  userId      String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  vendor Vendor? @relation(fields: [vendorId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id])
+}
+
+model DemandForecast {
+  id              String   @id @default(cuid())
+  productId       String
+  vendorId        String
+  location        String
+  date            DateTime
+  predictedDemand Float
+  actualDemand    Float?
+  confidence      Float // 0-1 confidence score
+  factors         Json // AI model factors
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id])
+  vendor  Vendor  @relation(fields: [vendorId], references: [id])
+}
+
+model CustomerAnalytics {
+  id                  String   @id @default(cuid())
+  customerId          String
+  totalOrders         Int      @default(0)
+  totalSpent          Float    @default(0)
+  avgOrderValue       Float    @default(0)
+  preferredCategories String // JSON string
+  location            String?
+  deviceType          String
+  lastActive          DateTime
+  churnRisk           Float    @default(0) // 0-1 churn risk score
+  lifetimeValue       Float    @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  customer User @relation(fields: [customerId], references: [id])
+}
+
+model CompetitorAnalysis {
+  id           String   @id @default(cuid())
+  competitorId String
+  name         String
+  location     String
+  category     String
+  pricing      Json // Competitor pricing data
+  promotions   Json // Current promotions
+  marketShare  Float    @default(0)
+  rating       Float?
+  strengths    String // JSON string
+  weaknesses   String // JSON string
+  lastUpdated  DateTime @default(now())
+
+  @@unique([competitorId, location, category])
+}
+
+model MarketTrend {
+  id            String   @id @default(cuid())
+  city          String
+  category      String
+  date          DateTime
+  demand        Float
+  supply        Float
+  averagePrice  Float
+  competition   Float
+  seasonality   Float
+  economicIndex Float
+  weather       Json? // Weather data
+  events        Json? // Local events
+  createdAt     DateTime @default(now())
+
+  @@index([city, category, date])
+}
+
+model PriceOptimization {
+  id              String   @id @default(cuid())
+  productId       String
+  vendorId        String
+  currentPrice    Float
+  suggestedPrice  Float
+  elasticity      Float
+  demandFactor    Float
+  competitorPrice Float
+  optimalPrice    Float
+  expectedRevenue Float
+  confidence      Float
+  factors         Json // AI model factors
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id])
+  vendor  Vendor  @relation(fields: [vendorId], references: [id])
+}
+
+model LocationInsight {
+  id              String   @id @default(cuid())
+  city            String
+  area            String
+  latitude        Float
+  longitude       Float
+  population      Int
+  incomeLevel     String
+  competition     Float
+  demandScore     Float
+  marketPotential Float
+  recommendations Json
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum AnalyticsType {
+  DEMAND_FORECAST
+  CUSTOMER_ANALYTICS
+  COMPETITOR_ANALYSIS
+  MARKET_TREND
+  PRICE_OPTIMIZATION
+  LOCATION_INSIGHT
+  PERFORMANCE_METRICS
+  FINANCIAL_ANALYSIS
 }
 
 model Subscription {
